@@ -3,6 +3,7 @@ import type { PlannedEntry } from '@/hooks/useWeeklyPlan'
 import type { Program, ProgramActivation, WorkoutSession } from '@/types/database'
 import type { WeightUnit } from '@/types/common'
 import { calcEntryVolume, calcTotalReps, convertWeight } from '@/types/common'
+import type { WildmanConfig, WildmanProgress, WildmanStage } from '@/types/program-templates'
 import {
   buildStages,
   entryValuesFor,
@@ -34,6 +35,47 @@ export function completedSlotKeys(sessions: WorkoutSession[]): Set<string> {
 
 export function isEntryDone(entry: Pick<PlannedEntry, 'date' | 'session'>, keys: Set<string>) {
   return keys.has(`${entry.date}|${entry.session}`) || keys.has(`${entry.date}|all`)
+}
+
+function isAtStage(entry: PlannedEntry, stage: WildmanStage, config: WildmanConfig) {
+  return entry.exercise_id === config.exercise_id
+    && entry.rep_type === config.rep_type
+    && entry.sets === stage.sets
+    && entry.reps === stage.topReps
+}
+
+/**
+ * The stage a template program is at and the sessions done there, from what's been completed since
+ * its saved stage started. In auto mode the calendar goes on to the next stage once the current one
+ * has its sessions, even if "Ready to increment?" wasn't answered. So when the workout that would
+ * finish the current stage (or a later one) was done at the next stage, the program moves up and
+ * that workout counts there. Earlier in a stage, a next-stage workout done by hand counts as a
+ * session of the current stage.
+ */
+export function currentStage(
+  config: WildmanConfig,
+  saved: WildmanProgress,
+  entries: PlannedEntry[],
+  doneKeys: Set<string>,
+): { progress: WildmanProgress; completedInStage: number } {
+  const done = entries
+    .filter((e) => e.date >= saved.stage_started_on && isEntryDone(e, doneKeys))
+    .sort((a, b) => a.date.localeCompare(b.date))
+  if (config.increment_mode !== 'auto') return { progress: saved, completedInStage: done.length }
+
+  const stages = buildStages(config)
+  let progress = saved
+  let completedInStage = 0
+  for (const entry of done) {
+    completedInStage++
+    const stage = stages[progress.stage_index]
+    const next = stages[progress.stage_index + 1]
+    if (!stage || !next || !isAtStage(entry, next, config)) continue
+    if (completedInStage < sessionsForStage(stage, progress.extra_sessions, config)) continue
+    progress = { ...progress, stage_index: progress.stage_index + 1, stage_started_on: entry.date, extra_sessions: 0 }
+    completedInStage = 1
+  }
+  return { progress, completedInStage }
 }
 
 /**

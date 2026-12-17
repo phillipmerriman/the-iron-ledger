@@ -452,7 +452,9 @@ export default function TodaysWorkoutsPage() {
         exercises={exercises}
         preferredUnit={preferredUnit}
       >
-        {completeModal && <TemplateProgressPrompts entries={completeModal.entries} />}
+        {completeModal && (
+          <TemplateProgressPrompts entries={completeModal.entries} exercises={exercises} progression={progression} />
+        )}
       </WorkoutCompleteModal>
     </div>
   )

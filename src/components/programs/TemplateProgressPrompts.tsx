@@ -1,28 +1,34 @@
-import usePrograms from '@/hooks/usePrograms'
-import useWorkouts from '@/hooks/useWorkouts'
-import useExercises from '@/hooks/useExercises'
-import useProgramProgression from '@/hooks/useProgramProgression'
+import { useEffect, useState } from 'react'
+import type useProgramProgression from '@/hooks/useProgramProgression'
 import type { PlannedEntry } from '@/hooks/useWeeklyPlan'
+import type { Exercise } from '@/types/database'
 import { stageLabel } from '@/lib/program-templates/wildman'
 import ProgramProgressControls from './ProgramProgressControls'
 
 interface TemplateProgressPromptsProps {
   /** The workout's entries — prompts show for any that belong to a template program */
   entries: PlannedEntry[]
-  onScheduleChanged?: () => void
+  exercises: Exercise[]
+  /** The page's useProgramProgression() result, so an answer here also updates the rest of the page */
+  progression: ReturnType<typeof useProgramProgression>
 }
 
 /**
  * "Ready to progress?" prompts for the workout-complete modal. Mount it only while the modal
- * is open: it loads fresh workout data so the just-completed session is counted.
+ * is open: it first reloads the programs' planned workouts, in case one was just edited.
  */
-export default function TemplateProgressPrompts({ entries, onScheduleChanged }: TemplateProgressPromptsProps) {
-  const programsApi = usePrograms()
-  const { sessions, loading } = useWorkouts()
-  const { exercises } = useExercises()
-  const progression = useProgramProgression(programsApi, sessions, loading, onScheduleChanged)
+export default function TemplateProgressPrompts({ entries, exercises, progression }: TemplateProgressPromptsProps) {
+  const [refreshed, setRefreshed] = useState(false)
+  useEffect(() => {
+    let mounted = true
+    progression.refresh()
+      .catch((err) => console.error('Failed to reload program workouts', err))
+      .finally(() => { if (mounted) setRefreshed(true) })
+    return () => { mounted = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  if (!progression.ready) return null
+  if (!refreshed || !progression.ready) return null
 
   const activationIds = [...new Set(entries.map((e) => e.program_id))]
   return (

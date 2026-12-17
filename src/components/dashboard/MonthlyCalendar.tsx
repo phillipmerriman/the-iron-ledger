@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import DayDetailModal from './DayDetailModal'
 import WorkoutCompleteModal from './WorkoutCompleteModal'
 import TemplateProgressPrompts from '@/components/programs/TemplateProgressPrompts'
+import type useProgramProgression from '@/hooks/useProgramProgression'
 import { programNameLookup } from '@/lib/program-names'
 
 interface MonthlyCalendarProps {
@@ -46,9 +47,11 @@ interface MonthlyCalendarProps {
   skippedDays?: Map<string, SkippedDay>
   onSkipDay?: (date: string, reason: string | null) => Promise<void>
   onUnskipDay?: (date: string) => Promise<void>
+  /** The page's program progression, for "Ready to increment?" after completing a workout */
+  progression?: ReturnType<typeof useProgramProgression>
 }
 
-export default function MonthlyCalendar({ month, onMonthChange, hideTitle, sessions, activations = [], programs = [], exercises: exercisesProp, plannedEntries: entriesProp, onUpdateSession, onCreateSession, skippedDays, onSkipDay, onUnskipDay, onDeleteSession: _onDeleteSession }: MonthlyCalendarProps) {
+export default function MonthlyCalendar({ month, onMonthChange, hideTitle, sessions, activations = [], programs = [], exercises: exercisesProp, plannedEntries: entriesProp, onUpdateSession, onCreateSession, skippedDays, onSkipDay, onUnskipDay, progression, onDeleteSession: _onDeleteSession }: MonthlyCalendarProps) {
   const { user, profile } = useAuth()
   const { skinDef } = useTheme()
   const cells = skinDef.monthLayout === 'cells'
@@ -428,7 +431,9 @@ export default function MonthlyCalendar({ month, onMonthChange, hideTitle, sessi
         exercises={exercises}
         preferredUnit={preferredUnit}
       >
-        {completeModal && <TemplateProgressPrompts entries={completeModal.entries} />}
+        {completeModal && progression && (
+          <TemplateProgressPrompts entries={completeModal.entries} exercises={exercises} progression={progression} />
+        )}
       </WorkoutCompleteModal>
     </div>
   )
