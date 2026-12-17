@@ -16,7 +16,7 @@ import {
   parseWildmanProgress,
   sessionsForStage,
 } from '@/lib/program-templates/wildman'
-import { completedSlotKeys, isEntryDone, pushBackPlan, withoutSkippedDays } from '@/lib/program-templates/progress'
+import { completedSlotKeys, currentStage, isEntryDone, pushBackPlan, withoutSkippedDays } from '@/lib/program-templates/progress'
 import type { PushBackPlan } from '@/lib/program-templates/progress'
 
 export { completedSlotKeys }
@@ -27,6 +27,7 @@ export interface TemplateProgramStatus {
   activation: ProgramActivation
   program: Program
   config: WildmanConfig
+  /** Where the program is now; ahead of the saved progress once a next-stage workout is done (see currentStage) */
   progress: WildmanProgress
   stages: WildmanStage[]
   stage: WildmanStage
@@ -62,11 +63,6 @@ type StageState = Pick<WildmanProgress, 'stage_index' | 'stage_started_on' | 'ex
 
 function stageState(p: WildmanProgress): StageState {
   return { stage_index: p.stage_index, stage_started_on: p.stage_started_on, extra_sessions: p.extra_sessions }
-}
-
-/** Done workouts of a template program on/after `since` (its stage's completed sessions) */
-function completedSince(entries: PlannedEntry[], since: string, doneKeys: Set<string>) {
-  return entries.filter((e) => e.date >= since && isEntryDone(e, doneKeys)).length
 }
 
 /**
@@ -158,13 +154,11 @@ export default function useProgramProgression(
       const program = programs.find((p) => p.id === activation.program_id)!
       const config = parseWildmanConfig(program.template_config)
       if (!config) continue
-      const progress = parseWildmanProgress(activation.progress, config, activation.start_date)
+      const entries = entriesByActivation[activation.id] ?? []
+      const saved = parseWildmanProgress(activation.progress, config, activation.start_date)
+      const { progress, completedInStage } = currentStage(config, saved, entries, doneKeys)
       const stages = buildStages(config)
       const stage = stages[Math.min(progress.stage_index, stages.length - 1)]
-      const entries = entriesByActivation[activation.id] ?? []
-      const completedInStage = entries.filter(
-        (e) => e.date >= progress.stage_started_on && isEntryDone(e, doneKeys),
-      ).length
       const requiredInStage = sessionsForStage(stage, progress.extra_sessions, config)
       const isFinalStage = progress.stage_index >= stages.length - 1
       let nextIncrement: TemplateProgramStatus['nextIncrement'] = null
@@ -198,16 +192,17 @@ export default function useProgramProgression(
     return scheduleFromDate(status.activation, entries, doneKeys)
   }
 
+  /** Save the program's progress and rebuild its upcoming workouts to match */
   async function regenerate(
     status: TemplateProgramStatus,
     progress: WildmanProgress,
     config: WildmanConfig = status.config,
-    completedInStage = status.completedInStage,
-    entries?: PlannedEntry[],
+    entries: PlannedEntry[] = entriesByActivation[status.activation.id] ?? [],
   ) {
     if (!user) return
     const from = regenFromDate(status, entries)
-    const next: WildmanProgress = { ...progress, synced_on: todayKey() }
+    const { progress: current, completedInStage } = currentStage(config, progress, entries, doneKeys)
+    const next: WildmanProgress = { ...current, synced_on: todayKey() }
     const schedule = generateSchedule(config, next, from, completedInStage)
     // Skipped days keep their workout on the calendar (shown as skipped)
     await replaceProgramEntriesFrom(
@@ -227,7 +222,7 @@ export default function useProgramProgression(
       stage_started_on: regenFromDate(status),
       extra_sessions: 0,
     }
-    await regenerate(status, progress, status.config, 0)
+    await regenerate(status, progress)
     return 'advanced'
   }
 
@@ -267,7 +262,7 @@ export default function useProgramProgression(
       weight: newWeight?.weight ?? status.progress.weight,
       weight_unit: newWeight?.unit ?? status.progress.weight_unit,
     }
-    await regenerate(status, progress, status.config, 0)
+    await regenerate(status, progress)
   }
 
   /**
@@ -278,8 +273,7 @@ export default function useProgramProgression(
     if (!user) return
     await assignEntryToProgram(user.id, entry.id, status.activation.id)
     const entries = [...(entriesByActivation[status.activation.id] ?? []), { ...entry, program_id: status.activation.id }]
-    const inStage = entry.date >= status.progress.stage_started_on && isEntryDone(entry, doneKeys)
-    await regenerate(status, status.progress, status.config, status.completedInStage + (inStage ? 1 : 0), entries)
+    await regenerate(status, status.progress, status.config, entries)
   }
 
   /** Stop the program: upcoming workouts that aren't completed are removed, the rest stay */
@@ -355,7 +349,7 @@ export default function useProgramProgression(
             changes.progress = [...(changes.progress ?? []), { activationId: activation.id, before, after }]
           }
         }
-        await regenerate(status, next, status.config, completedSince(entries, next.stage_started_on, doneKeys))
+        await regenerate(status, next)
       } else {
         await apply(activation.id, entries, pushBackPlan(entries, date, doneKeys, otherSkippedDates))
       }
@@ -403,7 +397,7 @@ export default function useProgramProgression(
         next = { ...next, ...stageChange.before }
       }
       const entries = await loadProgramEntries(user.id, id)
-      await regenerate(status, next, status.config, completedSince(entries, next.stage_started_on, doneKeys), entries)
+      await regenerate(status, next, status.config, entries)
     }
     if (activationIds.length > 0) {
       await loadEntries()

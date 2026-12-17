@@ -13,6 +13,7 @@ import { useTheme } from '@/contexts/ThemeContext'
 import DayDetailModal from './DayDetailModal'
 import WorkoutCompleteModal from './WorkoutCompleteModal'
 import TemplateProgressPrompts from '@/components/programs/TemplateProgressPrompts'
+import type useProgramProgression from '@/hooks/useProgramProgression'
 import ProgramMark from '@/components/programs/ProgramMark'
 import { programNameLookup } from '@/lib/program-names'
 import type { PlannedEntry } from '@/hooks/useWeeklyPlan'
@@ -32,9 +33,11 @@ interface WeeklyCalendarProps {
   skippedDays?: Map<string, SkippedDay>
   onSkipDay?: (date: string, reason: string | null) => Promise<void>
   onUnskipDay?: (date: string) => Promise<void>
+  /** The page's program progression, for "Ready to increment?" after completing a workout */
+  progression?: ReturnType<typeof useProgramProgression>
 }
 
-export default function WeeklyCalendar({ hideTitle, sessions, activations = [], programs = [], exercises: exercisesProp, plannedEntries: entriesProp, onUpdateSession, onCreateSession, skippedDays, onSkipDay, onUnskipDay }: WeeklyCalendarProps) {
+export default function WeeklyCalendar({ hideTitle, sessions, activations = [], programs = [], exercises: exercisesProp, plannedEntries: entriesProp, onUpdateSession, onCreateSession, skippedDays, onSkipDay, onUnskipDay, progression }: WeeklyCalendarProps) {
   const { profile } = useAuth()
   const { skinDef } = useTheme()
   const preferredUnit = profile?.preferred_weight_unit ?? 'lbs'
@@ -485,7 +488,9 @@ export default function WeeklyCalendar({ hideTitle, sessions, activations = [], 
         exercises={exercises}
         preferredUnit={preferredUnit}
       >
-        {completeModal && <TemplateProgressPrompts entries={completeModal.entries} />}
+        {completeModal && progression && (
+          <TemplateProgressPrompts entries={completeModal.entries} exercises={exercises} progression={progression} />
+        )}
       </WorkoutCompleteModal>
     </div>
   )

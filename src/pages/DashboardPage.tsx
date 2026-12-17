@@ -136,6 +136,7 @@ export default function DashboardPage() {
     skippedDays: skipped.byDate,
     onSkipDay: skipped.skip,
     onUnskipDay: skipped.unskip,
+    progression,
   }
 
   const dashSections: Section[] = [
